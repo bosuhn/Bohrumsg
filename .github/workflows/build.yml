@@ -1,0 +1,214 @@
+name: Build APK
+on: [workflow_dispatch, push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Create project
+        run: |
+          set -e
+          mkdir -p proj
+          cd proj
+          mkdir -p "$(dirname 'app/build.gradle')"
+          cat > 'app/build.gradle' <<'EOF_0'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.nightmc.wall'
+              compileSdk 34
+              defaultConfig { applicationId "com.nightmc.wall"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0" }
+              compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          EOF_0
+          mkdir -p "$(dirname 'app/src/main/AndroidManifest.xml')"
+          cat > 'app/src/main/AndroidManifest.xml' <<'EOF_1'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="@string/app_name">
+                  <activity android:name=".SetActivity" android:exported="true"
+                      android:theme="@android:style/Theme.NoDisplay">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".NightWallpaper" android:exported="true"
+                      android:label="@string/app_name"
+                      android:permission="android.permission.BIND_WALLPAPER">
+                      <intent-filter>
+                          <action android:name="android.service.wallpaper.WallpaperService"/>
+                      </intent-filter>
+                      <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
+                  </service>
+              </application>
+          </manifest>
+          EOF_1
+          mkdir -p "$(dirname 'app/src/main/java/com/nightmc/wall/NightWallpaper.java')"
+          cat > 'app/src/main/java/com/nightmc/wall/NightWallpaper.java' <<'EOF_2'
+          package com.nightmc.wall;
+          import android.graphics.*;
+          import android.os.Handler;
+          import android.os.SystemClock;
+          import android.service.wallpaper.WallpaperService;
+          import android.view.SurfaceHolder;
+          import java.util.Calendar;
+          import java.util.Random;
+
+          public class NightWallpaper extends WallpaperService {
+              @Override public Engine onCreateEngine() { return new E(); }
+
+              static final int[][][] SH = {
+                  {{2,0,8,2},{0,2,14,2},{4,-2,4,2}},
+                  {{0,0,12,2},{2,-2,6,2},{-2,2,16,2}},
+                  {{3,0,6,2},{0,2,12,2}}};
+
+              class E extends Engine {
+                  final Handler h = new Handler();
+                  final Paint p = new Paint(), up = new Paint();
+                  boolean vis; int P, W, H;
+                  Bitmap bm; Canvas g;
+                  float[] sx, sy, ss, sp, cx, cy, cv; int[] ck, ct, hts, tx, th;
+                  long last = SystemClock.uptimeMillis();
+                  final Runnable r = this::draw;
+
+                  @Override public void onSurfaceChanged(SurfaceHolder holder, int f, int w, int hh) {
+                      super.onSurfaceChanged(holder, f, w, hh);
+                      P = Math.max(3, Math.round(Math.min(w, hh) / 110f));
+                      W = (int) Math.ceil(w / (float) P); H = (int) Math.ceil(hh / (float) P);
+                      bm = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); g = new Canvas(bm);
+                      p.setAntiAlias(false); up.setFilterBitmap(false);
+                      Random q = new Random(7);
+                      int ns = 110; sx = new float[ns]; sy = new float[ns]; ss = new float[ns]; sp = new float[ns];
+                      for (int i = 0; i < ns; i++) { sx[i] = (int) (q.nextFloat() * W); sy[i] = (int) (q.nextFloat() * H * .65f); sp[i] = q.nextFloat() * 6.28f; ss[i] = .5f + q.nextFloat() * 2; }
+                      int nc = 9; cx = new float[nc]; cy = new float[nc]; cv = new float[nc]; ck = new int[nc]; ct = new int[nc];
+                      for (int i = 0; i < nc; i++) { cx[i] = q.nextFloat() * W; cy[i] = (int) (H * .08f + q.nextFloat() * H * .3f); ck[i] = 1 + q.nextInt(3); cv[i] = .4f + q.nextFloat() * .8f; ct[i] = q.nextInt(3); }
+                      float base = H * .8f; hts = new int[W];
+                      for (int i = 0; i < W; i++) hts[i] = Math.round(base + (float) Math.sin(i / 9.0) * 3 + (float) Math.sin(i / 23.0 + 1) * 5);
+                      int n = 0; tx = new int[W]; th = new int[W];
+                      for (int i = 6; i < W - 6; i += 11 + q.nextInt(9)) { tx[n] = i; th[n] = 5 + q.nextInt(3); n++; }
+                      for (int i = n; i < W; i++) tx[i] = -1;
+                      draw();
+                  }
+                  @Override public void onVisibilityChanged(boolean v) {
+                      vis = v; h.removeCallbacks(r);
+                      if (v) { last = SystemClock.uptimeMillis(); draw(); }
+                  }
+                  @Override public void onDestroy() { h.removeCallbacks(r); super.onDestroy(); }
+
+                  float cl(float v, float a, float b) { return Math.max(a, Math.min(b, v)); }
+                  int[] mix(int[] a, int[] b, float k) { return new int[]{Math.round(a[0] + (b[0] - a[0]) * k), Math.round(a[1] + (b[1] - a[1]) * k), Math.round(a[2] + (b[2] - a[2]) * k)}; }
+                  int col(int[] a) { return Color.rgb(a[0], a[1], a[2]); }
+                  void rc(int c, float x, float y, float w, float hh) { p.setColor(c); g.drawRect((int) x, (int) y, (int) (x + w), (int) (y + hh), p); }
+
+                  void draw() {
+                      if (!vis || bm == null) return;
+                      long now = SystemClock.uptimeMillis(); float dt = (now - last) / 1000f; last = now;
+                      Calendar c = Calendar.getInstance();
+                      float t = (c.get(Calendar.HOUR_OF_DAY) * 3600 + c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND) + c.get(Calendar.MILLISECOND) / 1000f) / 86400f;
+                      float a = (t - .25f) * 6.2831853f, sn = (float) Math.sin(a);
+                      float day = cl(sn * 3 + .5f, 0, 1), tw = cl(1 - Math.abs(sn) / .28f, 0, 1);
+                      int[] top = mix(new int[]{8, 10, 30}, new int[]{80, 150, 240}, day);
+                      int[] bot = mix(new int[]{22, 28, 70}, new int[]{160, 210, 255}, day);
+                      bot = mix(bot, new int[]{255, 140, 80}, tw * .7f); top = mix(top, new int[]{120, 90, 150}, tw * .35f);
+                      float hz = H * .78f;
+                      p.setShader(new LinearGradient(0, 0, 0, hz, col(top), col(bot), Shader.TileMode.CLAMP));
+                      g.drawRect(0, 0, W, H, p); p.setShader(null);
+                      for (int i = 0; i < sx.length; i++) {
+                          float al = (1 - day) * (.35f + .65f * (float) Math.abs(Math.sin(now / 1000.0 * ss[i] + sp[i])));
+                          if (al < .05f) continue;
+                          int sc = Color.argb((int) (al * 255), 255, 255, 255);
+                          rc(sc, sx[i], sy[i], ss[i] > 2.2f ? 2 : 1, 1);
+                      }
+                      float mx = W / 2f, rx = W * .42f, ry = hz - H * .12f;
+                      float sxp = mx - (float) Math.cos(a) * rx, syp = hz - sn * ry;
+                      float mxp = mx + (float) Math.cos(a) * rx, myp = hz + sn * ry;
+                      rc(Color.argb(30, 255, 230, 128), sxp - 9, syp - 9, 18, 18);
+                      rc(Color.rgb(255, 216, 74), sxp - 5, syp - 5, 10, 10);
+                      rc(Color.rgb(255, 243, 160), sxp - 3, syp - 3, 6, 6);
+                      rc(Color.argb(26, 188, 208, 255), mxp - 8, myp - 8, 16, 16);
+                      rc(Color.rgb(230, 235, 255), mxp - 4, myp - 4, 8, 8);
+                      int cr = Color.rgb(180, 187, 220);
+                      rc(cr, mxp - 2, myp - 3, 2, 2); rc(cr, mxp + 1, myp + 1, 2, 2); rc(cr, mxp - 3, myp + 1, 1, 2);
+                      int[] cc = mix(new int[]{55, 65, 105}, new int[]{255, 255, 255}, day);
+                      int cloud = Color.argb(235, cc[0], cc[1], cc[2]);
+                      for (int i = 0; i < cx.length; i++) {
+                          cx[i] += cv[i] * dt * 2; if (cx[i] > W + 20) cx[i] = -20;
+                          float k = ck[i] / 1.5f;
+                          for (int[] s : SH[ct[i]]) rc(cloud, cx[i] + s[0] * k, cy[i] + s[1] * k, s[2] * k, Math.max(2, s[3] * k));
+                      }
+                      int grass = col(mix(new int[]{14, 38, 30}, new int[]{78, 160, 58}, day));
+                      int dirt = col(mix(new int[]{30, 22, 18}, new int[]{115, 78, 46}, day));
+                      int leaf = col(mix(new int[]{10, 30, 26}, new int[]{40, 115, 45}, day));
+                      int wood = col(mix(new int[]{26, 18, 14}, new int[]{95, 65, 38}, day));
+                      for (int i = 0; i < W; i++) { rc(grass, i, hts[i], 1, 2); rc(dirt, i, hts[i] + 2, 1, H); }
+                      for (int i = 0; i < tx.length && tx[i] >= 0; i++) {
+                          int y = hts[tx[i]];
+                          rc(wood, tx[i], y - th[i], 2, th[i]);
+                          rc(leaf, tx[i] - 3, y - th[i] - 3, 8, 3); rc(leaf, tx[i] - 2, y - th[i] - 5, 6, 2);
+                      }
+                      rc(Color.argb((int) (46 * (1 - day)), 0, 0, 10), 0, 0, W, H);
+                      SurfaceHolder sh = getSurfaceHolder();
+                      Canvas out = null;
+                      try {
+                          out = sh.lockCanvas();
+                          if (out != null) out.drawBitmap(bm, null, new Rect(0, 0, W * P, H * P), up);
+                      } finally { if (out != null) sh.unlockCanvasAndPost(out); }
+                      if (vis) h.postDelayed(r, 33);
+                  }
+              }
+          }
+          EOF_2
+          mkdir -p "$(dirname 'app/src/main/java/com/nightmc/wall/SetActivity.java')"
+          cat > 'app/src/main/java/com/nightmc/wall/SetActivity.java' <<'EOF_3'
+          package com.nightmc.wall;
+          import android.app.Activity;
+          import android.app.WallpaperManager;
+          import android.content.ComponentName;
+          import android.content.Intent;
+          import android.os.Bundle;
+          public class SetActivity extends Activity {
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  Intent i = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+                  i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, new ComponentName(this, NightWallpaper.class));
+                  startActivity(i);
+                  finish();
+              }
+          }
+          EOF_3
+          mkdir -p "$(dirname 'app/src/main/res/values/strings.xml')"
+          cat > 'app/src/main/res/values/strings.xml' <<'EOF_4'
+          <resources><string name="app_name">Night Minecraft</string></resources>
+          EOF_4
+          mkdir -p "$(dirname 'app/src/main/res/xml/wallpaper.xml')"
+          cat > 'app/src/main/res/xml/wallpaper.xml' <<'EOF_5'
+          <?xml version="1.0" encoding="utf-8"?><wallpaper xmlns:android="http://schemas.android.com/apk/res/android" android:description="@string/app_name"/>
+          EOF_5
+          mkdir -p "$(dirname 'build.gradle')"
+          cat > 'build.gradle' <<'EOF_6'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF_6
+          mkdir -p "$(dirname 'gradle.properties')"
+          cat > 'gradle.properties' <<'EOF_7'
+          android.useAndroidX=true
+          EOF_7
+          mkdir -p "$(dirname 'settings.gradle')"
+          cat > 'settings.gradle' <<'EOF_8'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'NightMinecraftWallpaper'
+          include ':app'
+          EOF_8
+      - name: Build
+        run: gradle assembleDebug
+        working-directory: proj
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NightMinecraft-apk
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
